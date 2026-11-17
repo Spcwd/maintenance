@@ -85,7 +85,7 @@ String formatTime12(DateTime d) {
 String formatDateTime(DateTime d) => '${formatDate(d)}  ${formatTime12(d)}';
 
 class MaintenanceRequest {
-  final String id;
+  String id;
   DateTime date;
   String addressedTo;
   String requesterName;

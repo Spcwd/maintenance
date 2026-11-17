@@ -193,7 +193,7 @@ class _HomePageState extends State<HomePage> {
     try {
       await _repo.delete(r.id);
       if (!mounted) return;
-      setState(() => _requests.removeWhere((x) => x.id == r.id));
+      await _load(showSpinner: false);
     } catch (e) {
       _snack('Could not delete: $e');
     }
@@ -202,12 +202,12 @@ class _HomePageState extends State<HomePage> {
   // ------------------------------------------------------------------- Logic
 
   List<BoxShadow> get _shadow => [
-        BoxShadow(
-          color: const Color(0xFF193C42).withOpacity(0.07),
-          blurRadius: 28,
-          offset: const Offset(0, 12),
-        ),
-      ];
+    BoxShadow(
+      color: const Color(0xFF193C42).withOpacity(0.07),
+      blurRadius: 28,
+      offset: const Offset(0, 12),
+    ),
+  ];
 
   /// True on phones (narrow screens).
   bool get _small => MediaQuery.of(context).size.width < 480;
@@ -247,7 +247,8 @@ class _HomePageState extends State<HomePage> {
       final done = r.status == 'Completed';
       final inSection = _section == _Section.completed ? done : !done;
       final okStatus = _filter == 'All' || r.status == _filter;
-      final okSearch = q.isEmpty ||
+      final okSearch =
+          q.isEmpty ||
           r.subject.toLowerCase().contains(q) ||
           r.location.toLowerCase().contains(q) ||
           r.requesterName.toLowerCase().contains(q) ||
@@ -256,8 +257,9 @@ class _HomePageState extends State<HomePage> {
     }).toList();
 
     if (_section == _Section.completed) {
-      list.sort((a, b) =>
-          (b.completedAt ?? b.date).compareTo(a.completedAt ?? a.date));
+      list.sort(
+        (a, b) => (b.completedAt ?? b.date).compareTo(a.completedAt ?? a.date),
+      );
     }
     return list;
   }
@@ -280,27 +282,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openForm({MaintenanceRequest? existing}) async {
-    String nextId;
-    if (existing != null) {
-      nextId = existing.id;
-    } else {
-      try {
-        nextId = await _repo.nextId();
-      } catch (e) {
-        _snack('Could not reach the database: $e');
-        return;
-      }
-    }
-    if (!mounted) return;
-
     final result = await Navigator.push<MaintenanceRequest>(
       context,
-      MaterialPageRoute(
-        builder: (_) => RequestFormPage(
-          existing: existing,
-          nextId: nextId,
-        ),
-      ),
+      MaterialPageRoute(builder: (_) => RequestFormPage(existing: existing)),
     );
 
     if (result == null) return;
@@ -432,13 +416,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _circle(double size, double opacity) => Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withOpacity(opacity),
-        ),
-      );
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      color: Colors.white.withOpacity(opacity),
+    ),
+  );
 
   // ----------------------------------------------------------------- Sidebar
 
@@ -462,8 +446,9 @@ class _HomePageState extends State<HomePage> {
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
-            color:
-                selected ? Colors.white.withOpacity(0.12) : Colors.transparent,
+            color: selected
+                ? Colors.white.withOpacity(0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(16),
             border: selected
                 ? Border.all(color: Colors.white.withOpacity(0.10))
@@ -485,8 +470,10 @@ class _HomePageState extends State<HomePage> {
               ),
               if (count != null)
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
                     color: selected
                         ? _mint.withOpacity(0.20)
@@ -514,8 +501,9 @@ class _HomePageState extends State<HomePage> {
       fn();
     }
 
-    final initial =
-        widget.username.isEmpty ? '?' : widget.username[0].toUpperCase();
+    final initial = widget.username.isEmpty
+        ? '?'
+        : widget.username[0].toUpperCase();
     final screenW = MediaQuery.of(context).size.width;
     final radius = drawer
         ? const BorderRadius.horizontal(right: Radius.circular(28))
@@ -594,8 +582,11 @@ class _HomePageState extends State<HomePage> {
                             color: Colors.white.withOpacity(0.12),
                             borderRadius: BorderRadius.circular(15),
                           ),
-                          child: const Icon(Icons.handyman_rounded,
-                              color: _mint, size: 24),
+                          child: const Icon(
+                            Icons.handyman_rounded,
+                            color: _mint,
+                            size: 24,
+                          ),
                         ),
                         const SizedBox(width: 12),
                         const Expanded(
@@ -729,10 +720,13 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    _navItem(Icons.logout_rounded, 'Log out',
-                        selected: false,
-                        danger: true,
-                        onTap: () => go(_logout)),
+                    _navItem(
+                      Icons.logout_rounded,
+                      'Log out',
+                      selected: false,
+                      danger: true,
+                      onTap: () => go(_logout),
+                    ),
                   ],
                 ),
               ),
@@ -744,8 +738,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _mobileBar() {
-    final initial =
-        widget.username.isEmpty ? '?' : widget.username[0].toUpperCase();
+    final initial = widget.username.isEmpty
+        ? '?'
+        : widget.username[0].toUpperCase();
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 8, 16, 4),
       child: Row(
@@ -904,22 +899,31 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(height: 8),
         Text(
           message,
-          style: TextStyle(
-            color: Colors.white.withOpacity(0.72),
-            height: 1.5,
-          ),
+          style: TextStyle(color: Colors.white.withOpacity(0.72), height: 1.5),
         ),
         const SizedBox(height: 22),
         Wrap(
           spacing: 10,
           runSpacing: 10,
           children: [
-            _heroPill('Pending', pending, Icons.pending_actions_rounded,
-                statusColor('Pending')),
-            _heroPill('In Progress', active, Icons.hourglass_top_rounded,
-                statusColor('In Progress')),
-            _heroPill('Completed', done, Icons.check_circle_rounded,
-                statusColor('Completed')),
+            _heroPill(
+              'Pending',
+              pending,
+              Icons.pending_actions_rounded,
+              statusColor('Pending'),
+            ),
+            _heroPill(
+              'In Progress',
+              active,
+              Icons.hourglass_top_rounded,
+              statusColor('In Progress'),
+            ),
+            _heroPill(
+              'Completed',
+              done,
+              Icons.check_circle_rounded,
+              statusColor('Completed'),
+            ),
           ],
         ),
       ],
@@ -988,11 +992,7 @@ class _HomePageState extends State<HomePage> {
                       )
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          info,
-                          const SizedBox(height: 20),
-                          newBtn,
-                        ],
+                        children: [info, const SizedBox(height: 20), newBtn],
                       ),
               ),
             ],
@@ -1042,8 +1042,11 @@ class _HomePageState extends State<HomePage> {
                   child: Icon(icon, color: Colors.white),
                 ),
                 const Spacer(),
-                const Icon(Icons.arrow_forward_rounded,
-                    size: 18, color: _muted),
+                const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 18,
+                  color: _muted,
+                ),
               ],
             ),
             const SizedBox(height: 18),
@@ -1098,20 +1101,38 @@ class _HomePageState extends State<HomePage> {
     final done = _count('Completed');
 
     final cards = <Widget>[
-      _statCard('Total requests', total, Icons.assignment_rounded, _primary,
-          footer: '$_openCount open', onTap: () => _goRequests()),
-      _statCard('Pending', pending, Icons.pending_actions_rounded,
-          statusColor('Pending'),
-          footer: '${_pct(pending)}% of total',
-          onTap: () => _goRequests('Pending')),
-      _statCard('In Progress', active, Icons.hourglass_top_rounded,
-          statusColor('In Progress'),
-          footer: '${_pct(active)}% of total',
-          onTap: () => _goRequests('In Progress')),
-      _statCard('Completed', done, Icons.check_circle_rounded,
-          statusColor('Completed'),
-          footer: '${_pct(done)}% of total',
-          onTap: () => _setSection(_Section.completed)),
+      _statCard(
+        'Total requests',
+        total,
+        Icons.assignment_rounded,
+        _primary,
+        footer: '$_openCount open',
+        onTap: () => _goRequests(),
+      ),
+      _statCard(
+        'Pending',
+        pending,
+        Icons.pending_actions_rounded,
+        statusColor('Pending'),
+        footer: '${_pct(pending)}% of total',
+        onTap: () => _goRequests('Pending'),
+      ),
+      _statCard(
+        'In Progress',
+        active,
+        Icons.hourglass_top_rounded,
+        statusColor('In Progress'),
+        footer: '${_pct(active)}% of total',
+        onTap: () => _goRequests('In Progress'),
+      ),
+      _statCard(
+        'Completed',
+        done,
+        Icons.check_circle_rounded,
+        statusColor('Completed'),
+        footer: '${_pct(done)}% of total',
+        onTap: () => _setSection(_Section.completed),
+      ),
     ];
 
     // Large screens: 4 across.
@@ -1233,20 +1254,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _chip(String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.10),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Text(
-          text,
-          style: TextStyle(
-            color: color,
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: color.withOpacity(0.10),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700),
+    ),
+  );
 
   Widget _legendRow(String label, int value, Color color) {
     return Padding(
@@ -1263,13 +1280,22 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(label,
-                style: const TextStyle(
-                    color: _muted, fontWeight: FontWeight.w600)),
-          ),
-          Text('$value',
+            child: Text(
+              label,
               style: const TextStyle(
-                  color: _ink, fontWeight: FontWeight.w800, fontSize: 16)),
+                color: _muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Text(
+            '$value',
+            style: const TextStyle(
+              color: _ink,
+              fontWeight: FontWeight.w800,
+              fontSize: 16,
+            ),
+          ),
           const SizedBox(width: 8),
           SizedBox(
             width: 40,
@@ -1300,11 +1326,7 @@ class _HomePageState extends State<HomePage> {
         curve: Curves.easeOutCubic,
         builder: (_, t, _) => CustomPaint(
           painter: _DonutPainter(
-            values: [
-              pending.toDouble(),
-              active.toDouble(),
-              done.toDouble(),
-            ],
+            values: [pending.toDouble(), active.toDouble(), done.toDouble()],
             colors: [
               statusColor('Pending'),
               statusColor('In Progress'),
@@ -1377,19 +1399,26 @@ class _HomePageState extends State<HomePage> {
                   color: _field,
                   borderRadius: BorderRadius.circular(11),
                 ),
-                child:
-                    const Icon(Icons.timer_outlined, size: 19, color: _primary),
+                child: const Icon(
+                  Icons.timer_outlined,
+                  size: 19,
+                  color: _primary,
+                ),
               ),
               const SizedBox(width: 12),
               const Expanded(
-                child: Text('Average turnaround',
-                    style:
-                        TextStyle(color: _muted, fontWeight: FontWeight.w600)),
+                child: Text(
+                  'Average turnaround',
+                  style: TextStyle(color: _muted, fontWeight: FontWeight.w600),
+                ),
               ),
               Text(
                 _avgTurnaround(),
                 style: const TextStyle(
-                    color: _ink, fontWeight: FontWeight.w800, fontSize: 17),
+                  color: _ink,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 17,
+                ),
               ),
             ],
           ),
@@ -1465,10 +1494,13 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ),
                     ),
-                    Text('$value',
-                        style: TextStyle(
-                            color: value == 0 ? _muted : _ink,
-                            fontWeight: FontWeight.w800)),
+                    Text(
+                      '$value',
+                      style: TextStyle(
+                        color: value == 0 ? _muted : _ink,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -1511,7 +1543,10 @@ class _HomePageState extends State<HomePage> {
           child: Text(
             count > 0 ? '$count' : '',
             style: const TextStyle(
-                color: _ink, fontWeight: FontWeight.w800, fontSize: 12.5),
+              color: _ink,
+              fontWeight: FontWeight.w800,
+              fontSize: 12.5,
+            ),
           ),
         ),
         const SizedBox(height: 4),
@@ -1545,12 +1580,16 @@ class _HomePageState extends State<HomePage> {
       (i) => DateTime(now.year, now.month, now.day - (6 - i)),
     );
     final counts = days
-        .map((d) => _requests
-            .where((r) =>
-                r.date.year == d.year &&
-                r.date.month == d.month &&
-                r.date.day == d.day)
-            .length)
+        .map(
+          (d) => _requests
+              .where(
+                (r) =>
+                    r.date.year == d.year &&
+                    r.date.month == d.month &&
+                    r.date.day == d.day,
+              )
+              .length,
+        )
         .toList();
     final max = counts.fold<int>(1, (a, b) => a > b ? a : b);
     final total = counts.fold<int>(0, (a, b) => a + b);
@@ -1598,8 +1637,8 @@ class _HomePageState extends State<HomePage> {
         final byCount = b.value.compareTo(a.value);
         if (byCount != 0) return byCount;
         return labels[a.key]!.toLowerCase().compareTo(
-              labels[b.key]!.toLowerCase(),
-            );
+          labels[b.key]!.toLowerCase(),
+        );
       });
     final max = entries.fold<int>(
       0,
@@ -1650,9 +1689,7 @@ class _HomePageState extends State<HomePage> {
                               !_showAllCompletedLocations;
                         }
                       }),
-                      child: Text(
-                        showAll ? 'View less' : 'View more',
-                      ),
+                      child: Text(showAll ? 'View less' : 'View more'),
                     ),
                   ),
               ],
@@ -1675,12 +1712,13 @@ class _HomePageState extends State<HomePage> {
         final byCount = b.value.compareTo(a.value);
         if (byCount != 0) return byCount;
         return labels[a.key]!.toLowerCase().compareTo(
-              labels[b.key]!.toLowerCase(),
-            );
+          labels[b.key]!.toLowerCase(),
+        );
       });
     const visibleLimit = 5;
-    final shownTypes =
-        _showAllTypes ? types : types.take(visibleLimit).toList();
+    final shownTypes = _showAllTypes
+        ? types
+        : types.take(visibleLimit).toList();
     final max = types.isEmpty
         ? 0
         : types.map((type) => type.value).reduce((a, b) => a > b ? a : b);
@@ -1728,8 +1766,9 @@ class _HomePageState extends State<HomePage> {
     final order = priorities.reversed.toList(); // Urgent first
     final max = order.map(countP).fold<int>(0, (a, b) => a > b ? a : b);
     final hot = countP('Urgent') + countP('High');
-    final alertColor =
-        hot > 0 ? const Color(0xFFEF4444) : statusColor('Completed');
+    final alertColor = hot > 0
+        ? const Color(0xFFEF4444)
+        : statusColor('Completed');
 
     return _panel(
       icon: Icons.flag_rounded,
@@ -1926,8 +1965,12 @@ class _HomePageState extends State<HomePage> {
 
   // ------------------------------------------------ Requests / Completed pages
 
-  Widget _pageHeader(String title, String subtitle,
-      {bool showNew = false, bool wide = true}) {
+  Widget _pageHeader(
+    String title,
+    String subtitle, {
+    bool showNew = false,
+    bool wide = true,
+  }) {
     return Row(
       children: [
         Expanded(
@@ -1956,12 +1999,15 @@ class _HomePageState extends State<HomePage> {
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 18),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
             onPressed: () => _openForm(),
             icon: const Icon(Icons.add_rounded),
-            label: const Text('New Request',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            label: const Text(
+              'New Request',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
           ),
       ],
     );
@@ -1980,13 +2026,18 @@ class _HomePageState extends State<HomePage> {
         decoration: InputDecoration(
           hintText: 'Search by subject, location, name or ID',
           hintStyle: const TextStyle(color: Color(0xFF9AA7AE), fontSize: 14),
-          prefixIcon: const Icon(Icons.search_rounded,
-              color: Color(0xFF82939B), size: 22),
+          prefixIcon: const Icon(
+            Icons.search_rounded,
+            color: Color(0xFF82939B),
+            size: 22,
+          ),
           suffixIcon: _search.isEmpty
               ? null
               : IconButton(
-                  icon:
-                      const Icon(Icons.close_rounded, color: Color(0xFF82939B)),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Color(0xFF82939B),
+                  ),
                   onPressed: () {
                     _searchCtrl.clear();
                     setState(() => _search = '');
@@ -2137,11 +2188,15 @@ class _HomePageState extends State<HomePage> {
             _infoRow(Icons.place_rounded, r.location),
             const SizedBox(height: 8),
             _infoRow(
-                Icons.person_rounded, '${r.requesterName} - ${r.designation}'),
+              Icons.person_rounded,
+              '${r.requesterName} - ${r.designation}',
+            ),
             if (r.completedAt != null) ...[
               const SizedBox(height: 8),
-              _infoRow(Icons.event_available_rounded,
-                  'Completed ${formatDateTime(r.completedAt!)}'),
+              _infoRow(
+                Icons.event_available_rounded,
+                'Completed ${formatDateTime(r.completedAt!)}',
+              ),
             ],
             const SizedBox(height: 14),
             Wrap(
@@ -2284,8 +2339,10 @@ class _HomePageState extends State<HomePage> {
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: _primary,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 22,
+                  vertical: 16,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
                 ),
@@ -2320,11 +2377,7 @@ class _HomePageState extends State<HomePage> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: [
-                _pill('All'),
-                _pill('Pending'),
-                _pill('In Progress'),
-              ],
+              children: [_pill('All'), _pill('Pending'), _pill('In Progress')],
             ),
           ),
           const SizedBox(height: 20),
@@ -2391,75 +2444,75 @@ class _HomePageState extends State<HomePage> {
       ),
       builder: (ctx) {
         Widget field(IconData icon, String label, String value) => Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, size: 18, color: _muted),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            color: _muted,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          value,
-                          style: const TextStyle(
-                            color: _ink,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 18, color: _muted),
               ),
-            );
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: _muted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      style: const TextStyle(
+                        color: _ink,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
 
         Widget block(String title, String text) => Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 14),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: _line),
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: _line),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: _ink,
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      color: _ink,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    text.isEmpty ? '-' : text,
-                    style: const TextStyle(color: _muted, height: 1.5),
-                  ),
-                ],
+              const SizedBox(height: 6),
+              Text(
+                text.isEmpty ? '-' : text,
+                style: const TextStyle(color: _muted, height: 1.5),
               ),
-            );
+            ],
+          ),
+        );
 
         return DraggableScrollableSheet(
           expand: false,
@@ -2519,27 +2572,33 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 20),
               field(Icons.event_rounded, 'Requested', formatDateTime(r.date)),
               field(
-                  Icons.event_available_rounded,
-                  'Completed',
-                  r.completedAt == null
-                      ? 'Not completed yet'
-                      : formatDateTime(r.completedAt!)),
+                Icons.event_available_rounded,
+                'Completed',
+                r.completedAt == null
+                    ? 'Not completed yet'
+                    : formatDateTime(r.completedAt!),
+              ),
               field(
-                  Icons.send_rounded,
-                  'Addressed to',
-                  r.addressedTitle.isEmpty
-                      ? r.addressedTo
-                      : '${r.addressedTo} (${r.addressedTitle})'),
-              field(Icons.person_rounded, 'Requested by',
-                  '${r.requesterName} (${r.designation})'),
+                Icons.send_rounded,
+                'Addressed to',
+                r.addressedTitle.isEmpty
+                    ? r.addressedTo
+                    : '${r.addressedTo} (${r.addressedTitle})',
+              ),
               field(
-                  Icons.engineering_rounded,
-                  'Acknowledged by',
-                  r.acknowledgedBy.isEmpty
-                      ? 'Not assigned yet'
-                      : (r.acknowledgedTitle.isEmpty
+                Icons.person_rounded,
+                'Requested by',
+                '${r.requesterName} (${r.designation})',
+              ),
+              field(
+                Icons.engineering_rounded,
+                'Acknowledged by',
+                r.acknowledgedBy.isEmpty
+                    ? 'Not assigned yet'
+                    : (r.acknowledgedTitle.isEmpty
                           ? r.acknowledgedBy
-                          : '${r.acknowledgedBy} (${r.acknowledgedTitle})')),
+                          : '${r.acknowledgedBy} (${r.acknowledgedTitle})'),
+              ),
               field(Icons.place_rounded, 'Location', r.location),
               field(Icons.category_rounded, 'Type', r.type),
               field(Icons.flag_rounded, 'Priority', r.priority),
@@ -2549,10 +2608,7 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 6),
               const Text(
                 'Update status',
-                style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  color: _ink,
-                ),
+                style: TextStyle(fontWeight: FontWeight.w800, color: _ink),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -2674,8 +2730,10 @@ class _HomePageState extends State<HomePage> {
               foregroundColor: Colors.white,
               onPressed: () => _openForm(),
               icon: const Icon(Icons.add_rounded),
-              label: const Text('New Request',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
+              label: const Text(
+                'New Request',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
     );
   }
@@ -2868,8 +2926,9 @@ class _HoverCardState extends State<_HoverCard> {
             ),
             boxShadow: [
               BoxShadow(
-                color:
-                    const Color(0xFF193C42).withOpacity(_hover ? 0.14 : 0.07),
+                color: const Color(
+                  0xFF193C42,
+                ).withOpacity(_hover ? 0.14 : 0.07),
                 blurRadius: _hover ? 30 : 24,
                 offset: Offset(0, _hover ? 16 : 10),
               ),

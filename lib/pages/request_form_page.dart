@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/maintenance_request.dart';
 import '../services/request_repository.dart';
 
 const List<String> requestStatusOptions = [
   'Pending',
   'In Progress',
-  'Completed'
+  'Completed',
 ];
 
 String formatDate(DateTime date) {
@@ -44,25 +43,29 @@ Color priorityColor(String priority) {
 
 class RequestFormPage extends StatefulWidget {
   final MaintenanceRequest? existing;
-  final String nextId;
-  const RequestFormPage({super.key, this.existing, required this.nextId});
+  const RequestFormPage({super.key, this.existing});
 
   @override
   State<RequestFormPage> createState() => _RequestFormPageState();
 }
 
 class _RequestFormPageState extends State<RequestFormPage> {
-  static const _primary = Color(0xFF2563EB);
-  static const _indigo = Color(0xFF4F46E5);
-  static const _bg = Color(0xFFF4F6FB);
-  static const _ink = Color(0xFF0F172A);
-  static const _muted = Color(0xFF64748B);
-  static const _line = Color(0xFFE2E8F0);
+  static const _primary = Color(0xFF087F75);
+  static const _indigo = Color(0xFF14A89A);
+  static const _bg = Color(0xFFF3F7F5);
+  static const _ink = Color(0xFF172B3A);
+  static const _muted = Color(0xFF71818C);
+  static const _line = Color(0xFFE7EEEA);
 
   final _formKey = GlobalKey<FormState>();
   final _repo = RequestRepository();
 
   bool _saving = false;
+  bool _previewBusy = true;
+  String? _previewId;
+  String? _previewError;
+  int _previewGeneration = 0;
+  final DateTime _enteredAt = DateTime.now();
 
   late DateTime _date;
   DateTime? _completed;
@@ -80,7 +83,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
   late final TextEditingController _reason;
 
   bool get _editing => widget.existing != null;
-  String get _id => widget.existing?.id ?? widget.nextId;
+  String get _id =>
+      _previewId ?? (_previewBusy ? 'MR-...' : widget.existing?.id ?? 'MR-...');
 
   @override
   void initState() {
@@ -100,6 +104,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     _subject = TextEditingController(text: e?.subject ?? '');
     _details = TextEditingController(text: e?.details ?? '');
     _reason = TextEditingController(text: e?.reason ?? '');
+    _refreshPreviewId();
   }
 
   @override
@@ -146,7 +151,40 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   Future<void> _pickRequested() async {
     final p = await _pickDateTime(_date);
-    if (p != null) setState(() => _date = p);
+    if (p != null) {
+      setState(() {
+        _date = p;
+        _previewId = null;
+      });
+      _refreshPreviewId();
+    }
+  }
+
+  Future<void> _refreshPreviewId() async {
+    final generation = ++_previewGeneration;
+    final date = _date;
+    setState(() {
+      _previewBusy = true;
+      _previewError = null;
+    });
+    try {
+      final id = await _repo.previewIdForDate(
+        date,
+        existingId: widget.existing?.id,
+        enteredAt: _enteredAt,
+      );
+      if (!mounted || generation != _previewGeneration) return;
+      setState(() {
+        _previewId = id;
+        _previewBusy = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _previewGeneration) return;
+      setState(() {
+        _previewBusy = false;
+        _previewError = e.toString();
+      });
+    }
   }
 
   Future<void> _pickCompleted() async {
@@ -155,25 +193,25 @@ class _RequestFormPageState extends State<RequestFormPage> {
   }
 
   MaintenanceRequest _build(String id) => MaintenanceRequest(
-        id: id,
-        date: _date,
-        addressedTo: _to.text.trim(),
-        requesterName: _name.text.trim(),
-        designation: _designation.text.trim(),
-        location: _location.text.trim(),
-        type: _type.text.trim(),
-        priority: _priority,
-        subject: _subject.text.trim(),
-        details: _details.text.trim(),
-        reason: _reason.text.trim(),
-        status: _completed != null
-            ? 'Completed'
-            : (widget.existing?.status ?? 'Pending'),
-        completedAt: _completed,
-        addressedTitle: _title.text.trim(),
-        acknowledgedBy: _ack.text.trim(),
-        acknowledgedTitle: _ackTitle.text.trim(),
-      );
+    id: id,
+    date: _date,
+    addressedTo: _to.text.trim(),
+    requesterName: _name.text.trim(),
+    designation: _designation.text.trim(),
+    location: _location.text.trim(),
+    type: _type.text.trim(),
+    priority: _priority,
+    subject: _subject.text.trim(),
+    details: _details.text.trim(),
+    reason: _reason.text.trim(),
+    status: _completed != null
+        ? 'Completed'
+        : (widget.existing?.status ?? 'Pending'),
+    completedAt: _completed,
+    addressedTitle: _title.text.trim(),
+    acknowledgedBy: _ack.text.trim(),
+    acknowledgedTitle: _ackTitle.text.trim(),
+  );
 
   /// Validates the form, saves it to Supabase, then closes the page.
   Future<void> _save() async {
@@ -189,8 +227,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
     if (_completed != null && _completed!.isBefore(_date)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text(
-                'Completed time cannot be earlier than the requested time')),
+          content: Text(
+            'Completed time cannot be earlier than the requested time',
+          ),
+        ),
       );
       return;
     }
@@ -198,49 +238,31 @@ class _RequestFormPageState extends State<RequestFormPage> {
     setState(() => _saving = true);
 
     try {
-      MaintenanceRequest? saved;
-
-      if (_editing) {
-        saved = _build(_id);
-        await _repo.update(saved);
-      } else {
-        var id = _id;
-        var attempts = 0;
-        while (saved == null) {
-          final req = _build(id);
-          try {
-            await _repo.insert(req);
-            saved = req;
-          } on PostgrestException catch (e) {
-            // 23505 = this ID was just taken by someone else -> get a new one.
-            if (e.code == '23505' && attempts < 3) {
-              attempts++;
-              id = await _repo.nextId();
-            } else {
-              rethrow;
-            }
-          }
-        }
-      }
+      final saved = _build(_id);
+      saved.id = await _repo.save(saved, existingId: widget.existing?.id);
 
       if (!mounted) return;
       Navigator.pop(context, saved);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not save to Supabase: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Could not save to Supabase: $e')));
     }
   }
 
   OutlineInputBorder _border(Color c, [double w = 1]) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: c, width: w),
-      );
+    borderRadius: BorderRadius.circular(14),
+    borderSide: BorderSide(color: c, width: w),
+  );
 
-  InputDecoration _dec(String label, IconData icon,
-      {String? hint, Widget? suffix}) {
+  InputDecoration _dec(
+    String label,
+    IconData icon, {
+    String? hint,
+    Widget? suffix,
+  }) {
     return InputDecoration(
       labelText: label,
       hintText: hint,
@@ -248,7 +270,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       prefixIcon: Icon(icon, color: _muted, size: 20),
       suffixIcon: suffix,
       filled: true,
-      fillColor: const Color(0xFFF8FAFC),
+      fillColor: const Color(0xFFF5F8F7),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: _border(_line),
       enabledBorder: _border(_line),
@@ -259,11 +281,11 @@ class _RequestFormPageState extends State<RequestFormPage> {
   }
 
   List<Widget> _spaced(List<Widget> items) => [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(height: 14),
-          items[i],
-        ],
-      ];
+    for (var i = 0; i < items.length; i++) ...[
+      if (i > 0) const SizedBox(height: 14),
+      items[i],
+    ],
+  ];
 
   Widget _pair(Widget a, Widget b) {
     final wide = MediaQuery.of(context).size.width >= 640;
@@ -280,8 +302,13 @@ class _RequestFormPageState extends State<RequestFormPage> {
     );
   }
 
-  Widget _card(int step, IconData icon, String title, String subtitle,
-      List<Widget> children) {
+  Widget _card(
+    int step,
+    IconData icon,
+    String title,
+    String subtitle,
+    List<Widget> children,
+  ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 20),
       padding: const EdgeInsets.all(22),
@@ -290,7 +317,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
         borderRadius: BorderRadius.circular(22),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF1E3A8A).withOpacity(0.07),
+            color: const Color(0xFF193C42).withOpacity(0.07),
             blurRadius: 24,
             offset: const Offset(0, 10),
           ),
@@ -315,19 +342,27 @@ class _RequestFormPageState extends State<RequestFormPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('STEP $step',
-                        style: const TextStyle(
-                            color: _primary,
-                            fontSize: 11,
-                            letterSpacing: 1.2,
-                            fontWeight: FontWeight.w800)),
-                    Text(title,
-                        style: const TextStyle(
-                            color: _ink,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800)),
-                    Text(subtitle,
-                        style: const TextStyle(color: _muted, fontSize: 13)),
+                    Text(
+                      'STEP $step',
+                      style: const TextStyle(
+                        color: _primary,
+                        fontSize: 11,
+                        letterSpacing: 1.2,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: _ink,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(color: _muted, fontSize: 13),
+                    ),
                   ],
                 ),
               ),
@@ -365,10 +400,13 @@ class _RequestFormPageState extends State<RequestFormPage> {
               Icon(icon, size: 17, color: selected ? Colors.white : color),
               const SizedBox(width: 8),
             ],
-            Text(label,
-                style: TextStyle(
-                    color: selected ? Colors.white : _ink,
-                    fontWeight: FontWeight.w700)),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? Colors.white : _ink,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ],
         ),
       ),
@@ -402,26 +440,51 @@ class _RequestFormPageState extends State<RequestFormPage> {
                     Text(
                       _editing ? 'Edit Request' : 'New Maintenance Request',
                       style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800),
+                        color: Colors.white,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     const SizedBox(height: 2),
-                    const Text('Fill in the details of your letter',
-                        style: TextStyle(color: Colors.white70)),
+                    const Text(
+                      'Fill in the details of your letter',
+                      style: TextStyle(color: Colors.white70),
+                    ),
                   ],
                 ),
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.18),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text(_id,
-                    style: const TextStyle(
-                        color: Colors.white, fontWeight: FontWeight.w800)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_previewBusy) ...[
+                      const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Text(
+                      _id,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -456,7 +519,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(52),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                     onPressed: _saving ? null : () => Navigator.pop(context),
                     child: const Text('Cancel'),
@@ -470,7 +534,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
                       backgroundColor: _primary,
                       minimumSize: const Size.fromHeight(52),
                       shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14)),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                     onPressed: _saving ? null : _save,
                     icon: _saving
@@ -478,10 +543,13 @@ class _RequestFormPageState extends State<RequestFormPage> {
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2.4, color: Colors.white),
+                              strokeWidth: 2.4,
+                              color: Colors.white,
+                            ),
                           )
                         : Icon(
-                            _editing ? Icons.save_rounded : Icons.send_rounded),
+                            _editing ? Icons.save_rounded : Icons.send_rounded,
+                          ),
                     label: Text(
                       _saving
                           ? 'Saving...'
@@ -503,25 +571,30 @@ class _RequestFormPageState extends State<RequestFormPage> {
         c.text.trim().isEmpty ? placeholder : c.text.trim();
 
     Widget line(String label, String value) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 78,
-                child: Text(label,
-                    style: const TextStyle(color: _muted, fontSize: 12)),
-              ),
-              Expanded(
-                child: Text(value,
-                    style: const TextStyle(
-                        color: _ink,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700)),
-              ),
-            ],
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 78,
+            child: Text(
+              label,
+              style: const TextStyle(color: _muted, fontSize: 12),
+            ),
           ),
-        );
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(
+                color: _ink,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -531,7 +604,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
         border: Border.all(color: _line),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF1E3A8A).withOpacity(0.07),
+            color: const Color(0xFF193C42).withOpacity(0.07),
             blurRadius: 24,
             offset: const Offset(0, 10),
           ),
@@ -544,33 +617,60 @@ class _RequestFormPageState extends State<RequestFormPage> {
             children: [
               const Icon(Icons.receipt_long_rounded, color: _primary, size: 20),
               const SizedBox(width: 8),
-              const Text('LIVE PREVIEW',
-                  style: TextStyle(
-                      color: _primary,
-                      fontSize: 11,
-                      letterSpacing: 1.2,
-                      fontWeight: FontWeight.w800)),
+              const Text(
+                'LIVE PREVIEW',
+                style: TextStyle(
+                  color: _primary,
+                  fontSize: 11,
+                  letterSpacing: 1.2,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
               const Spacer(),
-              Text(_id,
-                  style: const TextStyle(
-                      color: _ink, fontWeight: FontWeight.w800)),
+              if (_previewBusy)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: _primary,
+                  ),
+                ),
+              if (_previewBusy) const SizedBox(width: 8),
+              Text(
+                _id,
+                style: const TextStyle(
+                  color: _primary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
             ],
           ),
+          if (_previewError != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Could not calculate the request number: $_previewError',
+              style: const TextStyle(color: Colors.red, fontSize: 12),
+            ),
+          ],
           const Divider(height: 24, color: _line),
           Text(
             v(_subject, 'Subject of your request'),
             style: TextStyle(
-                color: _subject.text.trim().isEmpty ? _muted : _ink,
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                height: 1.3),
+              color: _subject.text.trim().isEmpty ? _muted : _ink,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              height: 1.3,
+            ),
           ),
           const SizedBox(height: 10),
           if (_type.text.trim().isNotEmpty)
             line('Request type', _type.text.trim()),
           line('Requested', formatDateTime(_date)),
-          line('Completed',
-              _completed == null ? '-' : formatDateTime(_completed!)),
+          line(
+            'Completed',
+            _completed == null ? '-' : formatDateTime(_completed!),
+          ),
           line('To', v(_to, '-')),
           line('Title', v(_title, '-')),
           line('Assigned', v(_ack, '-')),
@@ -578,27 +678,34 @@ class _RequestFormPageState extends State<RequestFormPage> {
           line('Designation', v(_designation, '-')),
           line('Location', v(_location, '-')),
           const Divider(height: 24, color: _line),
-          Text(v(_details, 'Details will appear here...'),
-              maxLines: 6,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _muted, height: 1.5)),
+          Text(
+            v(_details, 'Details will appear here...'),
+            maxLines: 6,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: _muted, height: 1.5),
+          ),
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: priorityColor(_priority).withOpacity(0.12),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: Text('$_priority priority',
-                    style: TextStyle(
-                        color: priorityColor(_priority),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700)),
+                child: Text(
+                  '$_priority priority',
+                  style: TextStyle(
+                    color: priorityColor(_priority),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ],
           ),
@@ -618,139 +725,193 @@ class _RequestFormPageState extends State<RequestFormPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _card(1, Icons.mail_rounded, 'Letter details',
-              'When and to whom is this request addressed?', [
-            _pair(
-              InkWell(
-                onTap: _pickRequested,
-                borderRadius: BorderRadius.circular(14),
-                child: InputDecorator(
-                  decoration:
-                      _dec('Date & time requested', Icons.event_rounded),
-                  child: Text(formatDateTime(_date),
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                ),
-              ),
-              InkWell(
-                onTap: _pickCompleted,
-                borderRadius: BorderRadius.circular(14),
-                child: InputDecorator(
-                  decoration: _dec(
-                    'Date & time completed',
-                    Icons.event_available_rounded,
-                    suffix: _completed == null
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear',
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () => setState(() => _completed = null),
-                          ),
+          _card(
+            1,
+            Icons.mail_rounded,
+            'Letter details',
+            _previewError != null
+                ? 'Unable to calculate the request number.'
+                : _previewBusy
+                ? 'Calculating your request number...'
+                : '$_id follows the request date and time.',
+            [
+              _pair(
+                InkWell(
+                  onTap: _pickRequested,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InputDecorator(
+                    decoration: _dec(
+                      'Date & time requested',
+                      Icons.event_rounded,
+                    ),
+                    child: Text(
+                      formatDateTime(_date),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   ),
-                  child: Text(
-                    _completed == null
-                        ? 'Not completed yet'
-                        : formatDateTime(_completed!),
-                    style: TextStyle(
+                ),
+                InkWell(
+                  onTap: _pickCompleted,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InputDecorator(
+                    decoration: _dec(
+                      'Date & time completed',
+                      Icons.event_available_rounded,
+                      suffix: _completed == null
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () =>
+                                  setState(() => _completed = null),
+                            ),
+                    ),
+                    child: Text(
+                      _completed == null
+                          ? 'Not completed yet'
+                          : formatDateTime(_completed!),
+                      style: TextStyle(
                         fontWeight: FontWeight.w600,
-                        color: _completed == null ? _muted : _ink),
+                        color: _completed == null ? _muted : _ink,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-            _pair(
-              TextFormField(
-                controller: _to,
-                decoration: _dec('To (signs the receipt)', Icons.send_rounded,
-                    hint: 'e.g. Engr. Ferdinand S. Abrigo'),
+              _pair(
+                TextFormField(
+                  controller: _to,
+                  decoration: _dec(
+                    'To (signs the receipt)',
+                    Icons.send_rounded,
+                    hint: 'e.g. Engr. Ferdinand S. Abrigo',
+                  ),
+                ),
+                TextFormField(
+                  controller: _title,
+                  decoration: _dec(
+                    'Title under the name',
+                    Icons.badge_rounded,
+                    hint: 'e.g. Dept. Manager',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          _card(
+            2,
+            Icons.person_rounded,
+            'Requester',
+            'Who is making the request and where?',
+            [
+              _pair(
+                TextFormField(
+                  controller: _name,
+                  decoration: _dec('Requester name', Icons.person_rounded),
+                ),
+                TextFormField(
+                  controller: _designation,
+                  decoration: _dec(
+                    'Designation',
+                    Icons.badge_rounded,
+                    hint: 'e.g. Operator',
+                  ),
+                ),
               ),
               TextFormField(
-                controller: _title,
-                decoration: _dec('Title under the name', Icons.badge_rounded,
-                    hint: 'e.g. Dept. Manager'),
-              ),
-            ),
-          ]),
-          _card(2, Icons.person_rounded, 'Requester',
-              'Who is making the request and where?', [
-            _pair(
-              TextFormField(
-                controller: _name,
-                decoration: _dec('Requester name', Icons.person_rounded),
-              ),
-              TextFormField(
-                controller: _designation,
-                decoration: _dec('Designation', Icons.badge_rounded,
-                    hint: 'e.g. Operator'),
-              ),
-            ),
-            TextFormField(
-              controller: _location,
-              decoration: _dec('Location / Site', Icons.place_rounded,
-                  hint: 'e.g. Sta. Veronica PW'),
-            ),
-          ]),
-          _card(3, Icons.build_circle_rounded, 'Request',
-              'What needs to be done and how urgent is it?', [
-            TextFormField(
-              controller: _type,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: _dec(
-                'Request type (optional)',
-                Icons.category_rounded,
-                hint: 'e.g. Electrical, Plumbing, Equipment repair',
-              ),
-            ),
-            const Text('Priority',
-                style: TextStyle(color: _ink, fontWeight: FontWeight.w700)),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: priorities.map((p) {
-                return _choice(
-                  label: p,
-                  icon: Icons.flag_rounded,
-                  color: priorityColor(p),
-                  selected: _priority == p,
-                  onTap: () => setState(() => _priority = p),
-                );
-              }).toList(),
-            ),
-            TextFormField(
-              controller: _subject,
-              decoration: _dec('Subject', Icons.title_rounded,
-                  hint: 'e.g. Relocation of 220V service wire'),
-            ),
-            TextFormField(
-              controller: _details,
-              maxLines: 5,
-              minLines: 4,
-              decoration: _dec('Details of the request', Icons.notes_rounded),
-            ),
-            TextFormField(
-              controller: _reason,
-              maxLines: 3,
-              minLines: 3,
-              decoration: _dec(
-                  'Reason / Purpose (optional)', Icons.help_outline_rounded,
-                  hint: 'e.g. To prevent the risk of electrocution'),
-            ),
-          ]),
-          _card(4, Icons.verified_user_rounded, 'Acknowledgement',
-              'Who will carry out this request? They sign on the receipt.', [
-            _pair(
-              TextFormField(
-                controller: _ack,
+                controller: _location,
                 decoration: _dec(
-                    'Acknowledged by (name)', Icons.engineering_rounded,
-                    hint: 'e.g. Juan Dela Cruz'),
+                  'Location / Site',
+                  Icons.place_rounded,
+                  hint: 'e.g. Sta. Veronica PW',
+                ),
+              ),
+            ],
+          ),
+          _card(
+            3,
+            Icons.build_circle_rounded,
+            'Request',
+            'What needs to be done and how urgent is it?',
+            [
+              TextFormField(
+                controller: _type,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: _dec(
+                  'Request type (optional)',
+                  Icons.category_rounded,
+                  hint: 'e.g. Electrical, Plumbing, Equipment repair',
+                ),
+              ),
+              const Text(
+                'Priority',
+                style: TextStyle(color: _ink, fontWeight: FontWeight.w700),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: priorities.map((p) {
+                  return _choice(
+                    label: p,
+                    icon: Icons.flag_rounded,
+                    color: priorityColor(p),
+                    selected: _priority == p,
+                    onTap: () => setState(() => _priority = p),
+                  );
+                }).toList(),
               ),
               TextFormField(
-                controller: _ackTitle,
-                decoration: _dec('Designation', Icons.badge_outlined,
-                    hint: 'e.g. Electrician'),
+                controller: _subject,
+                decoration: _dec(
+                  'Subject',
+                  Icons.title_rounded,
+                  hint: 'e.g. Relocation of 220V service wire',
+                ),
               ),
-            ),
-          ]),
+              TextFormField(
+                controller: _details,
+                maxLines: 5,
+                minLines: 4,
+                decoration: _dec('Details of the request', Icons.notes_rounded),
+              ),
+              TextFormField(
+                controller: _reason,
+                maxLines: 3,
+                minLines: 3,
+                decoration: _dec(
+                  'Reason / Purpose (optional)',
+                  Icons.help_outline_rounded,
+                  hint: 'e.g. To prevent the risk of electrocution',
+                ),
+              ),
+            ],
+          ),
+          _card(
+            4,
+            Icons.verified_user_rounded,
+            'Acknowledgement',
+            'Who will carry out this request? They sign on the receipt.',
+            [
+              _pair(
+                TextFormField(
+                  controller: _ack,
+                  decoration: _dec(
+                    'Acknowledged by (name)',
+                    Icons.engineering_rounded,
+                    hint: 'e.g. Juan Dela Cruz',
+                  ),
+                ),
+                TextFormField(
+                  controller: _ackTitle,
+                  decoration: _dec(
+                    'Designation',
+                    Icons.badge_outlined,
+                    hint: 'e.g. Electrician',
+                  ),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -776,7 +937,14 @@ class _RequestFormPageState extends State<RequestFormPage> {
                             SizedBox(width: 340, child: _preview()),
                           ],
                         )
-                      : formColumn,
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            formColumn,
+                            const SizedBox(height: 4),
+                            _preview(),
+                          ],
+                        ),
                 ),
               ),
             ),
